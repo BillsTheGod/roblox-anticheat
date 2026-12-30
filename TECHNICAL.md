@@ -100,7 +100,7 @@ A check is on unless it has `Enabled = false`. In B, `Action` can be set per che
 | `UI2DTriangles` | `MinDelta`, `MaxDelta`, `RequiredViolations` | 1200, 4500, 3 |
 | `RenderSync` | `ConsoleMessage` | off in A, on in B |
 
-In B, debug mode can also be switched on with a `DebugMode` attribute on `RigSignals`. It prints what each check is doing, warns about slow frames and about checks that are on but never started, and makes every report log-only.
+In B, a `DebugMode` attribute on `RigSignals` also controls debug mode until the config arrives. Debug mode prints what each check is doing, warns about slow frames and about checks that are on but never started, and makes every report log-only.
 
 ## 4. Network protocol
 
@@ -147,15 +147,22 @@ A public key is sent as four numbers joined with commas. Six bytes of each share
 
 ```lua
 packet = { payload = message, ts = math.floor(os.clock() * 1000), nonce = math.random(1000, 9999) }
+local ms = math.floor((packet.ts / 1000) * 1000) -- can be 1 lower than packet.ts, see below
 
 local function mix(a, b)
     return bit32.band(bit32.bxor(a, b) * 16777619, 0xFFFFFFFF)
 end
-proof = mix(mix(mix(mix(proof, bit32.band(packet.ts, 0xFFFF)), bit32.rshift(packet.ts, 16)), packet.nonce), key[1])
-message.proof = proof
+proof = mix(mix(mix(mix(proof, bit32.band(ms, 0xFFFF)), bit32.rshift(ms, 16)), packet.nonce), key[1])
+message.proof, message.ts, message.nonce = proof, packet.ts, packet.nonce
 ```
 
-The chain starts from the FNV offset `2166136261` when the key is set. Because each `proof` depends on the previous one, the server can notice a missing or reordered packet.
+When the session key is set, the first `proof` is this formula applied to the FNV offset `2166136261`, with a time of 0 and a nonce of 1001. Because each `proof` depends on the previous one, the server can notice a missing or reordered packet.
+
+To recompute it exactly:
+
+- **Rounding:** the time is divided by 1000 and multiplied again before use. For about 1% of values this gives 1 less than `ts` (1001 becomes 1000), so repeat the same steps.
+- **Precision:** the multiplication usually goes above 2^53 and loses digits. Use the same Luau numbers, because exact integer maths gives a different result.
+- **Scope:** both remotes share one chain. Packets sent before the session key is set, including `HandshakeConfirm`, are not part of it.
 
 ### Heartbeat
 
@@ -166,8 +173,8 @@ Sent every 2 s on its own remote ([A:2131](A.luau#L2131), [B:1806](B.luau#L1806)
 | `Step` | counter |
 | `StepSig` | `bxor(Step, 520522) * 13` |
 | `ServerTimeToken` | `bxor(floor(server time), 99405397) * 31 + 17` |
-| `ChallengeResponse` | `bxor(challenge, 99405397) * 13 + 37` |
-| `TierSignature` | `bxor(challenge, 1347571551) * 31 + 101` |
+| `ChallengeResponse` | `bxor(challenge, 99405397) * 13 + 37`, as text |
+| `TierSignature` | `bxor(challenge, 1347571551) * 31 + 101`, as text |
 | `token` (A) / `_sKey` (B) | session token |
 | `TrapPayload` | a trap for remote spies, see [section 8](#8-explorer-spy-and-dumper-detection) |
 | `dc` | device: 1 desktop, 2 phone, 3 tablet, 4 console, 5 VR (first 3 heartbeats) |
@@ -289,7 +296,7 @@ A name must be found in 3 passes in a row ([A:3895](A.luau#L3895)).
 
 ### Version B signatures
 
-Each executor has groups of four names, and 2 of its groups must match ([B:3718](B.luau#L3718)). Executor groups are only probed after 3 of the common groups below were found. 4 common groups give a generic `Exploit Injection` report.
+Each executor has groups of four names, and 2 of its groups must match ([B:3718](B.luau#L3718)). Executor groups are only probed after 3 of the common groups below were found. If no executor matches after several rounds, 4 common groups give a generic `Exploit Injection` report.
 
 | Executor | Reported | Names probed |
 |---|---|---|
@@ -322,7 +329,7 @@ A separate scan over API names ([B:4467](B.luau#L4467)):
 1. Probe all 11 clusters.
 2. Wait for garbage collection.
 3. Probe them again. A cluster counts only if it was found both times.
-4. If only Adonis-shared clusters were found, wait 20 s and start again.
+4. If nothing was found, or only clusters that Adonis also uses, wait at least 20 s and start again.
 5. Otherwise send the result once.
 
 | Cluster | Tier | Also used by Adonis | Names |
@@ -369,7 +376,7 @@ end
 - All names are watched with as few collections as possible.
 - On a match, the list is split in half again and again until the tool is identified.
 - Common names such as `MainFrame` only count together with other names from the same tool.
-- If CoreGui can't be used, the whole game is searched.
+- It first tries to search from CoreGui itself. If that isn't allowed, it searches from `game` with the `CoreGui >>` selector, as above.
 
 **One name is enough**
 
@@ -463,11 +470,19 @@ end, function()
 end)
 ```
 
-It also reports if the metatable is writable, if an entry changed, if `isexecutorclosure` is true for one, or if a property read yields.
+It also reports if a property read or method call on `game` yields. If executor functions such as `getrawmetatable` are visible to the script, it checks as well whether the metatable is writable, whether an entry changed, and whether `isexecutorclosure` is true for one.
 
 ### DeepStackGuard
 
-A function calls itself until the stack overflows and counts the depth. It then repeats this while touching `game` near the limit (a method call, a `Name` write). A hook adds frames, so the depth changes. A difference over 50 is reported.
+A function calls itself until the stack overflows and counts the depth. It then repeats this, one variant per scan:
+
+| Code | Variant |
+|---|---|
+| `0x2007` | the same plain recursion |
+| `0x2008` | sets the `Name` of a Folder near the limit (`__newindex`) |
+| `0x2009` | calls `game:FindFirstChild("")` near the limit (`__namecall`) |
+
+A hook adds frames, so the depth changes. A difference over 50 is reported.
 
 ### ProxyHookGuard
 
@@ -476,18 +491,23 @@ A function calls itself until the stack overflows and counts the depth. It then 
 | `debug.info` on `debug.info`, `gcinfo`, `pcall`, `xpcall` and the metamethods | source `[C]`, line -1, same function however it is asked |
 | Stack depth inside an `xpcall` handler | the same as at start |
 | `FireServer` with about 8000 bad arguments | must error |
-| `FireServer` and `Kick` with a proxy argument | the proxy is never touched |
+| `FireServer` and `Kick` called on a proxy instead of the real object | the proxy's metamethods never run |
 | `workspace:Kick()`, `workspace:Disconnect()` | must error |
 | `connection:Disconnect()` | must disconnect |
 | 512 KB buffer | `gcinfo()` must go up |
-| `gcinfo()` against `collectgarbage("count")` | must agree |
+| `gcinfo()` against `collectgarbage("count")` | within 256 KB of each other |
 
 ### NativeHookGuards
 
-- Calls functions wrongly and checks that the error is the native one.
+- Calls functions wrongly and checks that the error message still includes a source position.
 - Calls `ContentProvider` methods with `.` and expects `Expected ':' not '.'`.
 - Checks that `pcall` and `xpcall` are still C functions, including as callers.
 - Checks that strings have no extra members, such as `("test").getgenv`.
+- Looks for the environment of a Dex script in the call stack (`CheckDexProxyTrap`).
+
+### AntiPreloadTamper
+
+Preloads a built-in Roblox image and expects the `PreloadAsync` callback to run within 0.8 s.
 
 ### ClosureIntegrity and WeakTableGuard
 
@@ -500,7 +520,7 @@ A function calls itself until the stack overflows and counts the depth. It then 
 
 | Check | How |
 |---|---|
-| `RestrictedCalls` | `GetRobuxBalance`, `GetAsyncFullUrl` and `RequestInternal` must fail with a permission error |
+| `RestrictedCalls` | `GetRobuxBalance`, `GetAsyncFullUrl` and `RequestInternal` must fail with one of the expected errors, such as a missing permission |
 | `SignalHook` | `FireServer` must behave the same as at start when nested 198 coroutines deep, and a signal's error function must not be callable |
 | `PropertySpoof` | a random `WalkSpeed` and `JumpPower` set on a new Humanoid must read back unchanged |
 
@@ -510,7 +530,7 @@ A function calls itself until the stack overflows and counts the depth. It then 
 
 ([A:2846](A.luau#L2846), [B:2559](B.luau#L2559))
 
-A weak table gets a bait remote (parented to ReplicatedStorage with a random name) and several controls that were never parented. Everything is destroyed and garbage collection is forced along with allocations. If all the controls are gone but the bait is still there, something that saw it is holding it. This must happen twice.
+A weak table gets a bait remote (parented to ReplicatedStorage with a random name) and several controls that were never parented. The remotes are destroyed and the script waits about 5 s for garbage collection. If all the controls are gone but the bait is still there, something that saw it is holding it. The check is repeated straight away to be sure, and by default it takes 2 confirmed rounds to report.
 
 ### TimingExplorer
 
@@ -546,7 +566,7 @@ __index = function(self, key)
 end,
 ```
 
-Indexing, printing or iterating one reports. About 150 are stored under names like `CacheNode0x0001`, plus a few with names like `AnticheatConfig` or `BypassTable`.
+Indexing, printing or iterating one reports. By default 150 are stored under names like `CacheNode0x0001` (B: `Cache_Node_0x0001`), plus a few with names like `AnticheatConfig` or `BypassTable` (B: `Core_Config`, `Bypass_Table`).
 
 ### Environment trap
 
@@ -565,7 +585,7 @@ A `BindableFunction` named `UpdateTracker` returns a table holding a proxy. A du
 
 ### Held objects (A)
 
-([A:679](A.luau#L679)) Every 4 s a bait `LocalScript` with a believable name, a closure and a token are created and the previous set is released. If they are still alive after a long wait for garbage collection, something is holding them. A global `_G.AuthSessionSync` is also planted, which reports if it is called with anything but the expected number.
+([A:679](A.luau#L679)) A bait `LocalScript` with a believable name, a closure and a token are created, then replaced by a new set and released. If the closure or token is still alive after garbage collection has run twice, something is holding it. This repeats until 3 detections. A global `_G.AuthSessionSync` is also planted, which reports if it is called with anything but the expected number.
 
 ## 10. Self-protection
 
@@ -583,7 +603,9 @@ local actorName = hostNames[fnv1a(seed .. "|a") % 12 + 1]
 local tableKey = string.format("RbxCore%08x", fnv1a(seed .. "|k")) -- B: "RbxCore_%08x"
 ```
 
-The two scripts talk through a `SharedTable` under that key:
+`fnv1a` here is 32-bit FNV-1a with its upper half XORed into the lower half.
+
+The two scripts talk through a `SharedTable` under that key. The Actor script is not included, so its side is inferred:
 
 | Key | Meaning |
 |---|---|
@@ -597,7 +619,7 @@ The main script reads it every 0.5 s. It also reports if the Actor or its script
 
 ### Honeypot
 
-A second, fake Actor sits in PlayerGui. Moving it, destroying it, changing its attributes or firing its event reports `0x4021`.
+If PlayerGui contains a ScreenGui named `RenderHost` (B: `_RenderHost`) with an Actor named `RenderSync`, it is treated as a decoy. Moving or destroying it, adding or removing its children, changing its attributes, disabling its script or firing its event reports `0x4021`. These files watch the decoy but don't create it.
 
 ## 11. Reporting
 
@@ -606,7 +628,7 @@ A second, fake Actor sits in PlayerGui. Moving it, destroying it, changing its a
 ([A:205](A.luau#L205))
 
 - Text is cut to 1000 characters.
-- Each message is sent once; up to 40 are remembered.
+- A message is only sent once, as long as it is among the first 40 different ones.
 - Before the config arrives, up to 40 are queued.
 - Heartbeats cycle through earlier reports in `Details`.
 - The client takes no action of its own.
@@ -674,7 +696,7 @@ Nothing here is from a server. This is what the client expects one to do.
 | Keep talking | the client asks again after 50 s of silence |
 | Check heartbeats | every field in [the table](#heartbeat), a rising `Step`, a believable server time |
 | Treat silence as a signal | no heartbeat means the script stopped |
-| Check the chain | recompute `proof` for every packet |
+| Check the chain | recompute `proof` for every packet sent with the session key, [exactly as the client does](#packet-chain) |
 | Handle reports | log, flag or kick, per check |
 | Handle other messages | `ShadowProbe` and `ExploitDetected` use `Type` instead of an opcode |
 
