@@ -1,6 +1,6 @@
 # How it works
 
-This describes the client side of both versions, as read from [`Zenith_Original.luau`](Zenith_Original.luau) and [`Zenith_Modified.luau`](Zenith_Modified.luau). Links such as `A:123` go to that line in the source. Snippets are shortened, with some variables renamed, and names in the code may not be the original ones. What the server does is not in these files.
+This describes the client side of both versions, as read from [`Zenith.luau`](Zenith.luau) and [`Reworked.luau`](Reworked.luau). Links such as `A:123` go to that line in the source. Snippets are shortened, with some variables renamed, and names in the code may not be the original ones. What the server does is not in these files.
 
 ## Contents
 
@@ -41,13 +41,13 @@ start ─ hide ─ plant traps ─ connect ─ receive config ─ handshake
 
 ## 2. Start-up
 
-Entry point: [A:5030](Zenith_Original.luau#L5030), [B:5454](Zenith_Modified.luau#L5454).
+Entry point: [A:5030](Zenith.luau#L5030), [B:5454](Reworked.luau#L5454).
 
 ### Hiding
 
-The script reads its own name and parent, clears the `script` global, then sets its parent to nil ([A:47](Zenith_Original.luau#L47), [B:62](Zenith_Modified.luau#L62)). A disabled `LocalScript` with the same name is created and placed in `script` as a decoy, so code that looks for it finds an empty one.
+The script reads its own name and parent, clears the `script` global, then sets its parent to nil ([A:47](Zenith.luau#L47), [B:62](Reworked.luau#L62)). A disabled `LocalScript` with the same name is created and placed in `script` as a decoy, so code that looks for it finds an empty one.
 
-Version B also renames and unparents anything called `CameraModule` or `ControlModule` ([B:177](Zenith_Modified.luau#L177)).
+Version B also renames and unparents anything called `CameraModule` or `ControlModule` ([B:177](Reworked.luau#L177)).
 
 ### Early hook detection
 
@@ -73,7 +73,7 @@ Traps are planted, asset and GUI watchers start, the script connects, and then t
 
 ## 3. Configuration
 
-The server sends the settings in `InitConfig` ([A:1372](Zenith_Original.luau#L1372), [B:1542](Zenith_Modified.luau#L1542)). The table is deep-frozen on arrival.
+The server sends the settings in `InitConfig` ([A:1372](Zenith.luau#L1372), [B:1542](Reworked.luau#L1542)). The table is deep-frozen on arrival.
 
 | Field | Meaning |
 |---|---|
@@ -122,9 +122,9 @@ A challenge is only accepted if its `ChallengeSeq` is higher than the last one. 
 
 ### Two layers
 
-**Before the session key:** JSON, XOR with a fixed 32-byte key, then Base64 ([A:1727](Zenith_Original.luau#L1727)).
+**Before the session key:** JSON, XOR with a fixed 32-byte key, then Base64 ([A:1727](Zenith.luau#L1727)).
 
-**After the handshake:** a modified RC4 ([A:1584](Zenith_Original.luau#L1584)):
+**After the handshake:** a modified RC4 ([A:1584](Zenith.luau#L1584)):
 
 - normal RC4 key setup and output
 - after each byte, the ciphertext byte is mixed back into the state, so each byte depends on all the ones before it
@@ -132,7 +132,7 @@ A challenge is only accepted if its `ChallengeSeq` is higher than the last one. 
 
 ### Key exchange
 
-Four Diffie-Hellman exchanges run side by side ([A:1397](Zenith_Original.luau#L1397)):
+Four Diffie-Hellman exchanges run side by side ([A:1397](Zenith.luau#L1397)):
 
 | Modulus | Generator |
 |---|---|
@@ -166,7 +166,7 @@ To recompute it exactly:
 
 ### Heartbeat
 
-Sent every 2 s on its own remote ([A:2131](Zenith_Original.luau#L2131), [B:1806](Zenith_Modified.luau#L1806)):
+Sent every 2 s on its own remote ([A:2131](Zenith.luau#L2131), [B:1806](Reworked.luau#L1806)):
 
 | Field | Value |
 |---|---|
@@ -189,7 +189,7 @@ Luau keeps one copy of each short string. Creating a string that already exists 
 
 `gcinfo()` counts in KB, so the script first lines memory up just before the next step.
 
-**Version B** first measures how many small tables fit in 1 KB ([B:4203](Zenith_Modified.luau#L4203)), then tests four names at once ([B:4239](Zenith_Modified.luau#L4239)):
+**Version B** first measures how many small tables fit in 1 KB ([B:4203](Reworked.luau#L4203)), then tests four names at once ([B:4239](Reworked.luau#L4239)):
 
 ```lua
 local function probeNames(names, tablesPerKb)
@@ -217,7 +217,7 @@ local function probeNames(names, tablesPerKb)
 end
 ```
 
-**Version A** tests one name at a time, creating it with `buffer.readstring` ([A:3951](Zenith_Original.luau#L3951)).
+**Version A** tests one name at a time, creating it with `buffer.readstring` ([A:3951](Zenith.luau#L3951)).
 
 ### Controls
 
@@ -229,7 +229,7 @@ end
 
 ### Version A signatures
 
-A name must be found in 3 passes in a row ([A:3895](Zenith_Original.luau#L3895)).
+A name must be found in 3 passes in a row ([A:3895](Zenith.luau#L3895)).
 
 <details>
 <summary>Potassium Injection (8 of 32)</summary>
@@ -296,7 +296,7 @@ A name must be found in 3 passes in a row ([A:3895](Zenith_Original.luau#L3895))
 
 ### Version B signatures
 
-Each executor has groups of four names, and 2 of its groups must match ([B:3718](Zenith_Modified.luau#L3718)). Executor groups are only probed after 3 of the common groups below were found. If no executor matches after several rounds, 4 common groups give a generic `Exploit Injection` report.
+Each executor has groups of four names, and 2 of its groups must match ([B:3718](Reworked.luau#L3718)). Executor groups are only probed after 3 of the common groups below were found. If no executor matches after several rounds, 4 common groups give a generic `Exploit Injection` report.
 
 | Executor | Reported | Names probed |
 |---|---|---|
@@ -324,7 +324,7 @@ Common groups:
 
 ### ShadowProbe (B only)
 
-A separate scan over API names ([B:4467](Zenith_Modified.luau#L4467)):
+A separate scan over API names ([B:4467](Reworked.luau#L4467)):
 
 1. Probe all 11 clusters.
 2. Wait for garbage collection.
@@ -363,7 +363,7 @@ The message goes straight to the server and doesn't use `report()`:
 
 ### CoreGui through CollectionService
 
-A LocalScript can't list CoreGui. This asks `CollectionService` to watch for a selector instead, and `OnAdded` fires if anything matches ([A:3049](Zenith_Original.luau#L3049), [B:2785](Zenith_Modified.luau#L2785)):
+A LocalScript can't list CoreGui. This asks `CollectionService` to watch for a selector instead, and `OnAdded` fires if anything matches ([A:3049](Zenith.luau#L3049), [B:2785](Reworked.luau#L2785)):
 
 ```lua
 local found = CollectionService:CreateCollection(
@@ -435,7 +435,7 @@ end
 
 ### Assets
 
-([A:1050](Zenith_Original.luau#L1050), [B:1132](Zenith_Modified.luau#L1132))
+([A:1050](Zenith.luau#L1050), [B:1132](Reworked.luau#L1132))
 
 - GUIs are preloaded and every asset URL is checked.
 - Flagged prefixes: `customasset://`, `rbxcustom://`, `file://`, `volt://`, `wave://`, `xeno://`, `solara://`, `mac://`.
@@ -455,7 +455,7 @@ When RightShift, Insert, Delete or End is pressed, `Stats.UI2DTriangleCount` is 
 
 ### MetamethodHook
 
-([A:2347](Zenith_Original.luau#L2347), [B:2031](Zenith_Modified.luau#L2031))
+([A:2347](Zenith.luau#L2347), [B:2031](Reworked.luau#L2031))
 
 At start it records the raw `__index`, `__newindex` and `__namecall`, and which function throws when each is misused. Then, about every 5 s:
 
@@ -528,7 +528,7 @@ Preloads a built-in Roblox image and expects the `PreloadAsync` callback to run 
 
 ### DexV2
 
-([A:2846](Zenith_Original.luau#L2846), [B:2559](Zenith_Modified.luau#L2559))
+([A:2846](Zenith.luau#L2846), [B:2559](Reworked.luau#L2559))
 
 A weak table gets a bait remote (parented to ReplicatedStorage with a random name) and several controls that were never parented. The remotes are destroyed and the script waits about 5 s for garbage collection. If all the controls are gone but the bait is still there, something that saw it is holding it. The check is repeated straight away to be sure, and by default it takes 2 confirmed rounds to report.
 
@@ -557,7 +557,7 @@ These look useful to someone poking around. Using them is the detection.
 
 ### Decoy tables
 
-([A:345](Zenith_Original.luau#L345), [B:606](Zenith_Modified.luau#L606))
+([A:345](Zenith.luau#L345), [B:606](Reworked.luau#L606))
 
 ```lua
 __index = function(self, key)
@@ -585,7 +585,7 @@ A `BindableFunction` named `UpdateTracker` returns a table holding a proxy. A du
 
 ### Held objects (A)
 
-([A:679](Zenith_Original.luau#L679)) A bait `LocalScript` with a believable name, a closure and a token are created, then replaced by a new set and released. If the closure or token is still alive after garbage collection has run twice, something is holding it. This repeats until 3 detections. A global `_G.AuthSessionSync` is also planted, which reports if it is called with anything but the expected number.
+([A:679](Zenith.luau#L679)) A bait `LocalScript` with a believable name, a closure and a token are created, then replaced by a new set and released. If the closure or token is still alive after garbage collection has run twice, something is holding it. This repeats until 3 detections. A global `_G.AuthSessionSync` is also planted, which reports if it is called with anything but the expected number.
 
 ## 10. Self-protection
 
@@ -595,7 +595,7 @@ The remotes, their folders and the helper module are watched for being destroyed
 
 ### RenderSync
 
-A second script runs in an Actor ([A:3679](Zenith_Original.luau#L3679), [B:3423](Zenith_Modified.luau#L3423)). It is found by a name picked from 12, such as `CameraInputHost` or `TouchInputHost`:
+A second script runs in an Actor ([A:3679](Zenith.luau#L3679), [B:3423](Reworked.luau#L3423)). It is found by a name picked from 12, such as `CameraInputHost` or `TouchInputHost`:
 
 ```lua
 local seed = game.PlaceId .. "|" .. game.JobId -- A treats an all-zero JobId as empty
@@ -625,7 +625,7 @@ If PlayerGui contains a ScreenGui named `RenderHost` (B: `_RenderHost`) with an 
 
 ### Version A
 
-([A:205](Zenith_Original.luau#L205))
+([A:205](Zenith.luau#L205))
 
 - Text is cut to 1000 characters.
 - A message is only sent once, as long as it is among the first 40 different ones.
@@ -635,7 +635,7 @@ If PlayerGui contains a ScreenGui named `RenderHost` (B: `_RenderHost`) with an 
 
 ### Version B
 
-([B:448](Zenith_Modified.luau#L448)) The message is matched to a check by its text, and the action is the check's `Action`, then `General.DefaultAction`, then `Kick`.
+([B:448](Reworked.luau#L448)) The message is matched to a check by its text, and the action is the check's `Action`, then `General.DefaultAction`, then `Kick`.
 
 | Action | Sends report | Flags heartbeat | Kicks |
 |---|---|---|---|

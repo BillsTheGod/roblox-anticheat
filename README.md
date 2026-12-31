@@ -2,8 +2,8 @@
 
 A client-side anti-cheat for Roblox, in two versions. It detects executors, hooks, explorers, remote spies, UI libraries and script hubs, and reports them to the server.
 
-- [`Zenith/Zenith_Original.luau`](Zenith/Zenith_Original.luau): version A
-- [`Zenith/Zenith_Modified.luau`](Zenith/Zenith_Modified.luau): version B
+- [`Zenith/Zenith.luau`](Zenith/Zenith.luau): version A
+- [`Zenith/Reworked.luau`](Zenith/Reworked.luau): version B
 
 For how it works in depth, see [TECHNICAL.md](Zenith/TECHNICAL.md).
 
