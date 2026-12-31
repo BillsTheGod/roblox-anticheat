@@ -2,8 +2,8 @@
 
 A client-side anti-cheat for Roblox, in two versions. It detects executors, hooks, explorers, remote spies, UI libraries and script hubs, and reports them to the server.
 
-- [`A.luau`](A.luau): version A
-- [`B.luau`](B.luau): version B
+- [`Zenith/A.luau`](Zenith/A.luau): version A
+- [`Zenith/B.luau`](Zenith/B.luau): version B
 
 For how it works in depth, see [TECHNICAL.md](TECHNICAL.md).
 
